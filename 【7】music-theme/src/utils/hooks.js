@@ -526,6 +526,28 @@ export const useMyCollection = {
 };
 
 export const useMyPlay = {
+  /**
+   * 确认消费端已授权（合约签约后展示可能已为已授权，但拉流仍须 addAuth）
+   */
+  async ensureExhibitConsumeAuth(exhibitId, exhibitForStore) {
+    if (!exhibitId) return false;
+    try {
+      const statusInfo = await freelogApp.getExhibitAuthStatus(exhibitId);
+      const apiAuth = statusInfo?.data?.data?.[0]?.defaulterIdentityType;
+      if (apiAuth === 0) return true;
+      if (apiAuth !== 4) return false;
+      if (!exhibitForStore) return false;
+
+      if (!exhibitForStore.exhibitId) exhibitForStore.exhibitId = exhibitId;
+      await useMyAuth.getAuth(exhibitForStore);
+      const recheck = await freelogApp.getExhibitAuthStatus(exhibitId);
+      return recheck?.data?.data?.[0]?.defaulterIdentityType === 0;
+    } catch (error) {
+      console.error("[ensureExhibitConsumeAuth] failed", error);
+      return false;
+    }
+  },
+
   /** 获取播放列表数据 */
   async getPlayList() {
     const store = useGlobalStore();
@@ -873,6 +895,8 @@ export const useMyPlay = {
 
     if (initUrl) {
       setTimeout(() => {
+        // 占位音源切正式流时 audio 会误报 error，短暂忽略
+        store.setData({ key: "playErrorGraceUntil", value: Date.now() + 2500 });
         store.setData({ key: "initUrl", value: null });
       }, 0);
     } else if (initUrl === "") {
@@ -916,14 +940,27 @@ export const useMyPlay = {
       callback && callback();
       return;
     } else if (!url) {
-      // 已授权未获取 url
-      const url = itemId
-        ? await freelogApp.getCollectionSubFileStream(exhibitId, {
-            itemId,
-            returnUrl: true
-          })
-        : await freelogApp.getExhibitFileStream(exhibitId, { returnUrl: true });
-      exhibit.url = url;
+      const loadStreamUrl = async () =>
+        itemId
+          ? await freelogApp.getCollectionSubFileStream(exhibitId, {
+              itemId,
+              returnUrl: true
+            })
+          : await freelogApp.getExhibitFileStream(exhibitId, { returnUrl: true });
+
+      let streamUrl = await loadStreamUrl();
+      if (!streamUrl && defaulterIdentityType === 0) {
+        const authResult = await freelogApp.addAuth(exhibitId, { immediate: true });
+        if (authResult?.status === 0) {
+          exhibit.defaulterIdentityType = 0;
+          streamUrl = await loadStreamUrl();
+        }
+      }
+      if (!streamUrl) {
+        showToast("无法获取播放地址，请确认已授权后重试");
+        return;
+      }
+      exhibit.url = streamUrl;
     }
     await useMyPlay.addToPlayList({ exhibitId, itemId, type: "PLAY_ADD_TO_PLAYLIST" });
     store.setData({ key: "playingInfo", value: exhibit });

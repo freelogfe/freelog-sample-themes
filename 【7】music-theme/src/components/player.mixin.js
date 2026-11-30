@@ -110,11 +110,8 @@ export default {
     },
 
     "store.initUrl"(cur) {
-      if (cur) {
-        this.$refs.player.volume = 0;
-      } else {
-        this.$refs.player.volume = this.volume / 100;
-      }
+      if (!this.$refs.player) return;
+      this.$refs.player.volume = cur ? 0 : this.volume / 100;
     },
 
     "store.inMobile"(cur) {
@@ -520,9 +517,22 @@ export default {
       }
     },
 
-    /** 播放失败 */
-    playError() {
+    isPlaybackActuallyOk(player) {
+      if (!player) return true;
+      if (!player.paused && player.currentTime > 0.05) return true;
+      if (!player.error && player.readyState >= 3) return true;
+      return false;
+    },
+
+    /** 播放失败（首次 initUrl 切源、中断切歌时避免误报） */
+    playError(event) {
       if (!this.playing) return;
+      if (this.store.playErrorGraceUntil && Date.now() < this.store.playErrorGraceUntil) return;
+
+      const player = event?.target ?? this.$refs.player;
+      if (!player) return;
+      if (player.error?.code === 1) return;
+      if (this.isPlaybackActuallyOk(player)) return;
 
       const supportMimeList = [
         "audio/mp4",
@@ -532,7 +542,10 @@ export default {
         "audio/webm",
         "audio/flac"
       ];
-      if (!supportMimeList.includes(this.playingInfo?.versionInfo.exhibitProperty.mime)) {
+      const mime =
+        this.playingInfo?.versionInfo?.exhibitProperty?.mime ??
+        this.playingInfo?.articleInfo?.articleProperty?.mime;
+      if (!supportMimeList.includes(mime)) {
         showToast("无法播放");
         return;
       }

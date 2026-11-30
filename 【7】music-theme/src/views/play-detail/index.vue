@@ -1461,43 +1461,36 @@ export default {
       ];
     },
 
+    async playAlbumFromCollection() {
+      const playableTracks = this.collectionData.filter(i => i.defaulterIdentityType === 0);
+      if (!playableTracks.length) {
+        showToast("暂无可播放曲目");
+        return;
+      }
+      await useMyPlay.playOrPause({ ...playableTracks[0] }, "normal");
+      setTimeout(() => {
+        useMyPlay.addToPlayList({
+          exhibitId: this.voiceInfo.exhibitId,
+          type: "PLAY_ALBUM_ADD_TO_PLAYLIST"
+        });
+      }, 0);
+    },
+
     /** 播放全部/暂停  */
     async playOrPauseAll() {
       if (this.playing) {
         this.store.setData({ key: "playing", value: false });
-      } else {
-        if (this.voiceInfo.defaulterIdentityType === 4) {
-          const authResult = await freelogApp.addAuth(this.id, { immediate: true });
-          const { status } = authResult;
-          if (status === 0) {
-            await this.getVoiceInfo();
-
-            // 默认播放第一首符合条件的歌曲，其余的全部加入播放列表
-            const playableTracks = this.collectionData.filter(i => i.defaulterIdentityType === 0);
-            await useMyPlay.playOrPause(playableTracks[0], "normal");
-
-            setTimeout(async () => {
-              await useMyPlay.addToPlayList({
-                exhibitId: this.voiceInfo.exhibitId,
-                type: "PLAY_ALBUM_ADD_TO_PLAYLIST"
-              });
-            }, 0);
-          }
-
-          return;
-        }
-
-        // 默认播放第一首符合条件的歌曲，其余的全部加入播放列表
-        const playableTracks = this.collectionData.filter(i => i.defaulterIdentityType === 0);
-        await useMyPlay.playOrPause(playableTracks[0], "normal");
-
-        setTimeout(async () => {
-          await useMyPlay.addToPlayList({
-            exhibitId: this.voiceInfo.exhibitId,
-            type: "PLAY_ALBUM_ADD_TO_PLAYLIST"
-          });
-        }, 0);
+        return;
       }
+
+      const authorized = await useMyPlay.ensureExhibitConsumeAuth(this.id, this.voiceInfo);
+      if (!authorized) {
+        showToast("授权失败，请稍后重试");
+        return;
+      }
+
+      this.applyDetailAlbumAuthState();
+      await this.playAlbumFromCollection();
     },
 
     /** 播放/暂停 */
