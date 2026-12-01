@@ -1006,10 +1006,7 @@ export default {
         "audio/webm",
         "audio/flac"
       ];
-      const mime =
-        this.playingInfo?.versionInfo?.exhibitProperty?.mime ??
-        this.playingInfo?.articleInfo?.articleProperty?.mime;
-      if (!supportMimeList.includes(mime)) {
+      if (!supportMimeList.includes(this.playingInfo?.versionInfo.exhibitProperty.mime)) {
         showToast("无法播放");
         return;
       }

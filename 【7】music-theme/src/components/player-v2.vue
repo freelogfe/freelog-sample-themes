@@ -3,7 +3,9 @@
   <div class="player-v2-wrapper player-wrapper">
     <audio
       ref="player"
-      :src="store.initUrl ? store.initUrl : playingInfo ? playingInfo.url : ''"
+      playsinline
+      webkit-playsinline
+      :src="store.initUrl ? store.initUrl : iosPlaybackSrc || (playingInfo ? playingInfo.url : '')"
       @loadedmetadata="loadedVoice()"
       @timeupdate="store.initUrl === null && audioPlayUpdate()"
       @ended="store.initUrl === null && endVoice()"
