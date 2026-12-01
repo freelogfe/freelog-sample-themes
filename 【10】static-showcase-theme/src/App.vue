@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { PAGE_SIZE, getWork, listWorks, requestAccess, type Work } from './catalog';
-import { createPreviewFrame, preparePreview, PreviewError } from './preview';
+import { checkPreviewAccess, createPreviewFrame, gradioServiceUrl, preparePreview, PreviewError } from './preview';
 import './style.css';
 
 const page = ref(1);
@@ -21,7 +21,8 @@ const heading = ref<HTMLElement | null>(null);
 const full = ref(false);
 const fullscreenError = ref('');
 const supportsFullscreen = Boolean(document.fullscreenEnabled);
-const previewState = ref<'loading' | 'mounting' | 'authorization' | 'cancelled' | 'error' | 'open' | 'missing'>('loading');
+const previewState = ref<'loading' | 'mounting' | 'authorization' | 'cancelled' | 'error' | 'open' | 'missing' | 'gradio-unconfigured'>('loading');
+const gradioUrl = ref('');
 const errorMessage = ref('');
 const authorizing = ref(false);
 let listRequest = 0;
@@ -50,11 +51,12 @@ async function loadList() {
 function resetFrame() {
   previewRequest?.abort();
   frameHost.value?.replaceChildren();
+  gradioUrl.value = '';
   fullscreenError.value = '';
   authorizing.value = false;
 }
 
-async function openPreview() {
+async function openPreview(useLocalGradio = false) {
   resetFrame();
   const id = selection.value;
   if (!id) return;
@@ -68,6 +70,20 @@ async function openPreview() {
     selectedWork.value = work;
     if (!work) {
       previewState.value = 'missing';
+      return;
+    }
+    if (work.deploymentFramework === 'gradio') {
+      await checkPreviewAccess(id, request.signal);
+      if (request.signal.aborted) return;
+      if (work.gradioAppUrl) {
+        gradioUrl.value = gradioServiceUrl(work.gradioAppUrl);
+      } else if (import.meta.env.MODE === 'node-local' && useLocalGradio === true) {
+        gradioUrl.value = 'http://127.0.0.1:7860/';
+      } else {
+        previewState.value = 'gradio-unconfigured';
+        return;
+      }
+      previewState.value = 'open';
       return;
     }
     if (previewMode.value === 'widget') {
@@ -238,19 +254,28 @@ onBeforeUnmount(() => {
             <button :aria-pressed="previewMode === 'widget'" @click="changePreviewMode('widget')">运行时挂载</button>
           </div>
           <div v-if="previewState === 'open'">
-          <button @click="openPreview">重新载入</button><button v-if="supportsFullscreen" @click="toggleFullscreen">{{ full ? '退出全屏' : '全屏' }}</button></div></div>
+          <button @click="openPreview()">重新载入</button><button v-if="supportsFullscreen" @click="toggleFullscreen">{{ full ? '退出全屏' : '全屏' }}</button></div></div>
         <p v-if="fullscreenError" role="status">{{ fullscreenError }}</p>
         <p v-if="previewState === 'mounting'" role="status">正在挂载作品…</p>
-        <div v-if="previewState === 'open' || previewState === 'mounting'" ref="frameHost" class="frame-host"
+        <div v-if="gradioUrl" class="frame-host">
+          <iframe :src="gradioUrl" :title="selectedWork?.title || 'Gradio 应用'" sandbox="allow-scripts allow-forms allow-same-origin" referrerpolicy="no-referrer"></iframe>
+          <a class="gradio-link" :href="gradioUrl" target="_blank" rel="noopener noreferrer">独立打开应用 ↗</a>
+        </div>
+        <div v-else-if="previewState === 'open' || previewState === 'mounting'" ref="frameHost" class="frame-host"
           :class="{ 'widget-host': previewMode === 'widget' }" :aria-busy="previewState === 'mounting'" :inert="previewState === 'mounting'"></div>
         <div v-else class="notice stage-notice" role="status">
           <template v-if="previewState === 'loading'">正在打开作品…</template>
           <template v-else-if="previewState === 'missing'"><h2>作品已下架或不属于这个展厅</h2><a href="#" @click.prevent="navigate('')">返回展厅</a></template>
+          <template v-else-if="previewState === 'gradio-unconfigured'">
+            <h2>尚未配置 Gradio 服务地址</h2>
+            <p>请在部署 Python 应用后，将其 HTTPS 地址填入此展示版本的 gradioAppUrl 属性。</p>
+            <button v-if="localWidgetTrial" @click="openPreview(true)">联调本机 7860</button>
+          </template>
           <template v-else-if="previewState === 'authorization' || previewState === 'cancelled'">
             <h2>{{ previewState === 'cancelled' ? '已取消授权' : '这个作品需要授权' }}</h2>
             <button :disabled="authorizing" @click="authorize">{{ authorizing ? '正在获取授权…' : '获取授权' }}</button>
           </template>
-          <template v-else><h2>作品暂时无法打开</h2><p>{{ errorMessage }}</p><button @click="openPreview">重试</button></template>
+          <template v-else><h2>作品暂时无法打开</h2><p>{{ errorMessage }}</p><button @click="openPreview()">重试</button></template>
         </div>
       </section>
     </main>

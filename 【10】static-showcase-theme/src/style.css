@@ -103,12 +103,13 @@ body:has(.showcase) { margin: 0; }
 .showcase-detail .stage:fullscreen { overflow: auto; }
 .showcase-detail .frame-host { height: 100vh; height: 100dvh; min-height: 0; }
 .showcase-detail .widget-host { height: auto; overflow: visible; }
-.showcase-detail .back {
+.showcase-detail .back, .showcase-detail .gradio-link {
   position: fixed; z-index: 2;
   left: max(12px, env(safe-area-inset-left)); bottom: max(12px, env(safe-area-inset-bottom));
   padding: 5px 10px; border: 1px solid #d5dcd3; border-radius: 16px;
   background: #f8f9f4; font-size: 12px;
 }
+.showcase-detail .gradio-link { left: auto; right: max(12px, env(safe-area-inset-right)); }
 @media (max-width: 860px) { .work-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) {
   .sitebar-inner, .layout, .sitefoot { width: calc(100% - 36px); }

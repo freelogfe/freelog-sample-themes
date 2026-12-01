@@ -31,10 +31,22 @@ function isPackageEntry(url: URL): boolean {
   return url.protocol === 'https:' && /^\/exhibits\/[\w-]+\/packages\/index\.html$/.test(url.pathname)
 }
 
-export async function preparePreview(exhibitId: string, signal?: AbortSignal): Promise<string> {
-  if (!/^[\w-]+$/.test(exhibitId)) {
-    throw new PreviewError('entry', '展品标识无效。')
+export function gradioServiceUrl(value: string): string {
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    throw new PreviewError('entry', 'gradioAppUrl 需要填写完整的 HTTPS 应用地址。')
   }
+  const host = url.hostname.toLowerCase().replace(/\.$/, '')
+  if (url.protocol !== 'https:' || url.username || url.password || url.origin === window.location.origin ||
+      host === 'localhost' || host.endsWith('.localhost') || /^127\./.test(host) || host === '[::1]' || host === '0.0.0.0') {
+    throw new PreviewError('entry', '请使用部署服务的独立 HTTPS 应用地址。')
+  }
+  return url.href
+}
+
+export async function checkPreviewAccess(exhibitId: string, signal?: AbortSignal): Promise<void> {
   let access: Awaited<ReturnType<typeof getAccess>>
   try {
     access = await getAccess(exhibitId)
@@ -48,6 +60,13 @@ export async function preparePreview(exhibitId: string, signal?: AbortSignal): P
   if (access !== 'available') {
     throw new PreviewError('unavailable', '此展品当前不可访问，请联系节点运营者。')
   }
+}
+
+export async function preparePreview(exhibitId: string, signal?: AbortSignal): Promise<string> {
+  if (!/^[\w-]+$/.test(exhibitId)) {
+    throw new PreviewError('entry', '展品标识无效。')
+  }
+  await checkPreviewAccess(exhibitId, signal)
 
   let value: unknown
   try {

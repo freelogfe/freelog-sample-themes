@@ -10,6 +10,8 @@ export interface Work {
   cover: string;
   description: string;
   author: string;
+  deploymentFramework: string;
+  gradioAppUrl: string;
 }
 
 export type AccessState = "available" | "requires-auth" | "unavailable";
@@ -42,12 +44,17 @@ function isListed(exhibit: Exhibit | null): exhibit is Exhibit {
 }
 
 function toWork(exhibit: Exhibit): Work {
+  const properties = exhibit.versionInfo?.exhibitProperty;
+  const framework = properties?.deployType;
+  const appUrl = properties?.gradioAppUrl;
   return {
     id: exhibit.exhibitId,
     title: exhibit.exhibitTitle || exhibit.exhibitName || "未命名作品",
     description: exhibit.exhibitIntro || exhibit.articleInfo?.intro || "",
     cover: exhibit.coverImages?.[0] || exhibit.articleInfo?.coverImages?.[0] || "",
     author: exhibit.articleInfo?.articleOwnerName || "",
+    deploymentFramework: typeof framework === "string" ? framework.trim() : "",
+    gradioAppUrl: typeof appUrl === "string" ? appUrl.trim() : "",
   };
 }
 
@@ -71,7 +78,7 @@ export async function listWorks(page = 1): Promise<{ items: Work[]; total: numbe
 export async function getWork(id: string): Promise<Work | null> {
   // The SDK interpolates this public route parameter directly into a URL path.
   if (!/^[\w-]+$/.test(id)) return null;
-  const response = await freelogApp.getExhibitById(id);
+  const response = await freelogApp.getExhibitById(id, { isLoadVersionProperty: 1 });
   const exhibit = payload(response, "作品信息加载失败");
   return isListed(exhibit) && exhibit.exhibitId === id ? toWork(exhibit) : null;
 }
