@@ -17,11 +17,7 @@ function login() {
 }
 function register() {
   if (demoMode) return;
-  // Keep the same environment-specific registration destination as music-theme.
-  const suffix = (window as any).HOST_END === '.com' ? '.com' : '.cn';
-  const hostname = new URL(freelogApp.getCurrentUrl()).hostname;
-  const domain = hostname.match(suffix === '.cn' ? /\.([^.]*)\.cn$/ : /\.([^.]*)\.com$/)?.[1] || 'freelog';
-  window.open(`https://user.${domain}${suffix}/logon`, '_blank', 'noopener,noreferrer');
+  return (freelogApp as any).callRegister();
 }
 function logout() {
   open.value = false;

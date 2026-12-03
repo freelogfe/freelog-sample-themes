@@ -510,14 +510,7 @@ export const Header = (props: {
                 </div>
                 <div
                   className="btn header-register-btn"
-                  onClick={() => {
-                    const url = freelogApp.getCurrentUrl();
-                    const mainUrl = url.split("?")[0];
-                    const reg = (window as any).HOST_END==='.cn'? /\.([^.]*)\.cn/: /\.([^.]*)\.com/;
-                    const domain = reg.exec(mainUrl);
-                    const domainName = domain ? domain[1] : "freelog";
-                    window.open(`https://user.${domainName}${(window as any).HOST_END}/logon`);
-                  }}
+                  onClick={() => (freelogApp as any).callRegister()}
                 >
                   注册
                 </div>
