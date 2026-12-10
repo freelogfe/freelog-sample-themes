@@ -172,6 +172,7 @@ import { callLogin, callLoginOut } from "@/api/freelog";
 import { ExhibitItem } from "@/api/interface";
 import { useMyLocationHistory, useMyRouter } from "@/utils/hooks";
 import { State } from "@/store/index";
+import { freelogApp } from "freelog-runtime";
 export default {
   name: "reader-header",
 
