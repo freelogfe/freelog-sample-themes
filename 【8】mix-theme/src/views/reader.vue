@@ -36,7 +36,7 @@
           </div>
 
           <!-- 上一篇 | 下一篇 -->
-          <div class="prev-next-box" v-if="articleData?.articleInfo?.articleType === 3">
+          <div class="prev-next-box" v-if="showChapterNav">
             <!-- 上一篇 -->
             <div
               class="prev-card"
@@ -290,7 +290,7 @@
           </div>
 
           <!-- 上一篇 | 下一篇 -->
-          <div class="prev-next-box" v-if="articleData?.articleInfo?.articleType === 3">
+          <div class="prev-next-box" v-if="showChapterNav">
             <!-- 上一篇 -->
             <div
               class="prev-card"
@@ -805,6 +805,11 @@ export default {
       }
     };
 
+    /** 合集（articleType 2）与节点专栏（articleType 3）都按目录提供上下篇 */
+    const showChapterNav = computed(() => {
+      return [2, 3].includes(data.articleData?.articleInfo?.articleType as number);
+    });
+
     const prevArticle = computed(() => {
       const { itemId } = query.value;
       if (!data.collectionList?.dataList?.length) return null;
@@ -900,6 +905,7 @@ export default {
       errorMsg,
       prevArticle,
       nextArticle,
+      showChapterNav,
       markdownWrapperRef,
       backTopPositionStyle
     };
