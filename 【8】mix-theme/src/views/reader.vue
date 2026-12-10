@@ -964,6 +964,8 @@ export default {
         font-weight: 600;
         color: #222222;
         line-height: 28px;
+        overflow-wrap: anywhere;
+        word-break: break-all;
       }
 
       .other-info {
@@ -1142,7 +1144,9 @@ export default {
   // PC
   .reader-body {
     width: 1080px;
+    max-width: 100%;
     margin: 0 auto;
+    min-width: 0;
 
     .article-cover {
       width: 1080px;
@@ -1170,12 +1174,17 @@ export default {
         display: flex;
         align-items: center;
         justify-content: space-between;
+        min-width: 0;
 
         .article-title {
+          flex: 1;
+          min-width: 0;
           font-size: 36px;
           font-weight: 600;
           color: #222222;
           line-height: 46px;
+          overflow-wrap: anywhere;
+          word-break: break-all;
         }
 
         .share-btn {
@@ -1320,7 +1329,11 @@ export default {
 
           .markdown-wrapper {
             width: 725px;
+            max-width: 100%;
+            min-width: 0;
             margin-right: auto;
+            overflow-wrap: anywhere;
+            word-break: break-all;
 
             &.withoutCategory {
               flex-grow: 1;
