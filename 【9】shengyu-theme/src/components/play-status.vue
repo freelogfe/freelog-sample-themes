@@ -52,8 +52,8 @@ export default {
   align-items: center;
 
   .play-icon-wrapper {
-    width: 13px;
-    height: 12px;
+    width: var(--bars-width, 13px);
+    height: var(--bar-tall, 12px);
     display: flex;
     align-items: flex-end;
     justify-content: space-between;
@@ -76,11 +76,11 @@ export default {
     }
 
     .short {
-      height: 7px;
+      height: var(--bar-short, 7px);
     }
 
     .long {
-      height: 12px;
+      height: var(--bar-tall, 12px);
     }
   }
 
@@ -94,10 +94,10 @@ export default {
 
 @keyframes play {
   from {
-    height: 7px;
+    height: var(--bar-short, 7px);
   }
   to {
-    height: 12px;
+    height: var(--bar-tall, 12px);
   }
 }
 </style>

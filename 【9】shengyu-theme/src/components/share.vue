@@ -94,9 +94,7 @@ function refresh() {
           copyButtonColors: copyButtonColors(),
           show: true,
           onClose: close,
-        },
-      },
-      widget_entry: "https://localhost:8201"
+        } },
       });
       if (disposed || request !== revision) { await mounted.unmount(); return; }
       if (mounted.success === false) {

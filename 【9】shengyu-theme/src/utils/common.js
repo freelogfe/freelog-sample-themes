@@ -153,17 +153,19 @@ export const judgeIOSDevice = () => {
 /** 弹出轻提示 */
 let timeout = null;
 export const showToast = msg => {
-  const toast = document.getElementById("toast-wrapper");
-  if (toast) document.body.removeChild(toast);
+  document.getElementById("toast-wrapper")?.remove();
   if (timeout) clearTimeout(timeout);
   const div = document.createElement("div");
   div.className = "toast-wrapper";
   div.id = "toast-wrapper";
-  div.innerHTML = msg;
-  document.body.appendChild(div);
+  div.setAttribute("role", "status");
+  div.textContent = msg;
+  // 全屏播放器位于浏览器顶层，挂在 body 的提示会被毛玻璃遮住。
+  const player = document.querySelector(".mobile-player-wrapper dialog.full[open]");
+  (player || document.body).appendChild(div);
 
   timeout = setTimeout(() => {
-    document.body.removeChild(div);
+    div.remove();
   }, 2000);
 };
 

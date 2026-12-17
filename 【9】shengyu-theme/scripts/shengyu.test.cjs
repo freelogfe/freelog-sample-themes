@@ -267,7 +267,7 @@ function loadLibrary(request, overrides = {}) {
   const exports = {}, callbacks = {}, observers = [];
   const scrollRoot = { scrollTop: 0, scrollTo: ({ top }) => { scrollRoot.scrollTop = top; } };
   vm.runInNewContext(code, {
-    exports, clearTimeout, setTimeout, document: { getElementById: () => scrollRoot },
+    exports, defineExpose: () => {}, clearTimeout, setTimeout, document: { getElementById: () => scrollRoot },
     IntersectionObserver: class {
       constructor(callback, options) { this.callback = callback; this.options = options; observers.push(this); }
       observe(element) { this.element = element; }
@@ -581,7 +581,7 @@ test('standalone theme updates both document and application roots', () => {
   assert.equal(hostRoot.dataset.theme, 'light');
 });
 
-function loadPlayer(preview = false) {
+function loadPlayer(preview = false, globals = {}) {
   const source = fs.readFileSync(path.join(root, 'src/components/player.mixin.js'), 'utf8');
   const code = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }
@@ -589,7 +589,9 @@ function loadPlayer(preview = false) {
   const exports = {}, calls = [];
   vm.runInNewContext(code, {
     exports,
-    require: name => name === '@/api/shengyu' ? { demoMode: preview }
+    AbortController, ...globals,
+    require: name => name === '@/api/shengyu' ? { demoMode: preview, properties: () => ({ mime: 'audio/mpeg' }) }
+      : name === '@/utils/common' ? { showToast: message => calls.push(['toast', message]) }
       : name === '@/utils/hooks' ? {
         useMyPlay: {
           playOrPause: track => calls.push(['play', track]),
@@ -599,8 +601,42 @@ function loadPlayer(preview = false) {
         useMyCollection: { operateCollect: track => calls.push(['collect', track]) }
       } : {}
   });
-  return { methods: exports.default.methods, calls };
+  return { methods: exports.default.methods, calls, mixin: exports.default };
 }
+
+test('mobile audio retries code 4 once with a typed blob and releases it on track change', async () => {
+  const requests = [], released = [], blobs = [];
+  const { methods, mixin } = loadPlayer(false, {
+    fetch: async (url, options) => {
+      requests.push(options);
+      return { ok: true, blob: async () => new Blob(['ID3audio'], { type: 'application/octet-stream' }) };
+    },
+    URL: { createObjectURL: file => { blobs.push(file); return 'blob:audio'; }, revokeObjectURL: url => released.push(url) }
+  });
+  const store = { inMobile: true, setData({key, value}) { this[key] = value; } };
+  const state = { ...methods, store, playing: true, playingInfo: { url: 'https://audio.test/track' } };
+  const event = { target: { error: { code: 4 } } };
+  await Promise.all([state.playError(event), state.playError(event)]);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].credentials, 'include');
+  assert.equal(blobs[0].type, 'audio/mpeg');
+  assert.equal(state.retrySrc, 'blob:audio');
+  state.playError(event);
+  assert.equal(store.playing, false);
+  assert.equal(requests.length, 1);
+  mixin.watch.playbackKey.call(state);
+  assert.deepEqual(released, ['blob:audio']);
+  const pending = state.playError(event);
+  mixin.beforeUnmount.call(state);
+  await pending;
+  assert.equal(requests[1].signal.aborted, true);
+  assert.equal(blobs.length, 1);
+  store.inMobile = false;
+  state.playError(event);
+  store.inMobile = true;
+  state.playError({ target: { error: { code: 3 } } });
+  assert.equal(requests.length, 2);
+});
 
 test('empty player controls are safe before a track or queue is selected', async () => {
   const { methods, calls } = loadPlayer();
@@ -984,6 +1020,8 @@ test('exhibit sharing mounts the configured plugin, replaces stale content and c
   const theme = vue.ref('dark');
   const mounts = [], updates = [];
   const runtime = {
+    getCurrentUrl: path => path,
+    getWechatShareURL: path => 'https://share.example/?theme=' + encodeURIComponent(path),
     getSelfDepForTheme: async () => [{ articleName: 'ZhuC/Freelog插件-展品分享', articleId: 'widget', parentNid: 'p', nid: 'n' }],
     getTopExhibitId: () => 'theme',
     mountArticleWidget: async options => {
@@ -992,11 +1030,16 @@ test('exhibit sharing mounts the configured plugin, replaces stale content and c
       return { success: mountSuccess, setData: async data => updates.push(data), forceSetData: async data => updates.push(data), unmount: async () => { unmounts++; } };
     },
   };
+  const qr = {};
+  const qrSource = fs.readFileSync(path.join(root, 'src/utils/share-wechat-qr.ts'), 'utf8');
+  vm.runInNewContext(ts.transpileModule(qrSource, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText,
+    { exports: qr, require: () => ({ freelogApp: runtime }) });
   const exports = {};
   vm.runInNewContext(code, { exports, require: name => name === 'vue' ? { ...vue,
     watch: (source, callback) => { if (source === theme) themeChanged = callback; else changed = callback; }, onBeforeUnmount: callback => { cleanup = callback; },
     onMounted: callback => { mountedHook = callback; },
   } : name === 'freelog-runtime' ? { freelogApp: runtime }
+    : name === '@/utils/share-wechat-qr' ? qr
     : name === '@/store/global' ? { useGlobalStore: () => store }
     : name === '@/utils/theme-manager' ? { currentTheme: theme } : loadApi({}) });
   const instance = exports.default.setup({}, { expose() {} });
@@ -1006,6 +1049,7 @@ test('exhibit sharing mounts the configured plugin, replaces stale content and c
   mountedHook(); await flush();
   assert.equal(mounts.length, 1);
   assert.equal(mounts[0].renderWidgetOptions.data.show, false);
+  assert.equal(mounts[0].widget_entry, undefined);
   assert.equal(instance.dialog.value.open, false);
   mounts.length = 0;
   finishMount = true;
@@ -1018,6 +1062,8 @@ test('exhibit sharing mounts the configured plugin, replaces stale content and c
   unmounts = 0;
   assert.equal(mounts.length, 1);
   assert.equal(mounts[0].renderWidgetOptions.data.exhibit.itemId, 'episode');
+  assert.equal(mounts[0].widget_entry, undefined);
+  assert.equal(new URL(mounts[0].renderWidgetOptions.data.wechatQrUrl).searchParams.get('theme'), '/detail?id=parent&itemId=episode');
   assert.equal(mounts[0].renderWidgetOptions.data.exhibit.exhibitTitle, 'Episode');
   assert.equal(mounts[0].renderWidgetOptions.data.type, '播客');
   assert.equal(updates[0].show, true);
@@ -1031,6 +1077,7 @@ test('exhibit sharing mounts the configured plugin, replaces stale content and c
   changed(); await flush();
   assert.equal(unmounts, 1);
   assert.equal(mounts[1].renderWidgetOptions.data.type, '音乐');
+  assert.equal(new URL(mounts[1].renderWidgetOptions.data.wechatQrUrl).searchParams.get('theme'), '/detail?id=song');
   instance.close(); changed(); await flush();
   assert.equal(unmounts, 2);
   assert.equal(instance.dialog.value.open, false);

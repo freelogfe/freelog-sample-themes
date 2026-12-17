@@ -4,7 +4,7 @@ import QrcodeVue from "qrcode.vue";
 import { freelogApp, type WidgetController } from "freelog-runtime";
 import HomeFloatMenu from "@/components/home-float-menu.vue";
 import { useGlobalStore } from "@/store/global";
-import { demoMode } from "@/api/shengyu";
+import { artist, demoMode, isPodcast, type AudioEntry } from "@/api/shengyu";
 import sunSvg from "@/assets/images/shengyu-theme-sun.svg?raw";
 import moonSvg from "@/assets/images/shengyu-theme-moon.svg?raw";
 import { currentTheme, toggleTheme } from "@/utils/theme-manager";
@@ -21,6 +21,7 @@ const shareWidgetContainer = ref<HTMLElement | null>(null);
 const shareQr = ref<HTMLElement | null>(null);
 const shareLoading = ref(false);
 let shareWidget: WidgetController | undefined;
+let mountedUrl = "";
 let disposed = false;
 function setShareWidgetShow(show: boolean) {
   const mobilePanel = document.getElementById("mobile-share-wrap");
@@ -41,12 +42,32 @@ const themeUrl = computed(() => {
   return "https://console.freelog.cn/resource/details/6b03b22ec9004b002f527c85";
 });
 
-async function openShare() {
+async function openShare(item?: AudioEntry) {
   if (shareLoading.value) return;
+  copyStatus.value = "";
+  shareError.value = "";
+  shareUrl.value = "";
+  try {
+    const currentUrl = demoMode ? window.location.href : freelogApp.getCurrentUrl();
+    shareUrl.value = item || demoMode ? currentUrl : new URL(currentUrl).origin;
+    if (!shareUrl.value) throw new Error("missing URL");
+  } catch {
+    shareError.value = "暂时无法获取分享链接，请稍后重试。";
+    shareDialog.value?.showModal();
+    return;
+  }
+  const url = shareUrl.value;
   // Preserve the music theme's share card and download/social actions when configured.
   if (!demoMode && shareWidgetContainer.value) {
     shareLoading.value = true;
     try {
+      // The widget builds social share text once at mount time.
+      if (shareWidget && mountedUrl !== url) {
+        const previous = shareWidget;
+        shareWidget = undefined;
+        await previous.unmount();
+        if (disposed) return;
+      }
       if (!shareWidget) {
         const deps = await freelogApp.getSelfDepForTheme();
         const dep = deps.find(item =>
@@ -66,18 +87,29 @@ async function openShare() {
                 exhibit: {
                   ...nodeInfo,
                   avatarUrl: `https://image.freelog.cn/avatar/${nodeInfo.ownerUserId || ""}`,
-                  nodeUrl: new URL(freelogApp.getCurrentUrl()).origin,
+                  nodeUrl: url,
                   exhibitId: nodeInfo.nodeId || freelogApp.getTopExhibitId(),
-                  exhibitTitle: nodeInfo.nodeName || nodeInfo.nodeShortDescription
+                  exhibitTitle: nodeInfo.nodeName || nodeInfo.nodeShortDescription,
+                  ...(item && {
+                    exhibitId: item.exhibitId,
+                    itemId: item.itemId,
+                    exhibitTitle: item.itemTitle || item.exhibitTitle,
+                    nodeTitle: item.itemTitle || item.exhibitTitle,
+                    nodeLogo: item.coverImages?.[0] || nodeInfo.nodeLogo,
+                    nodeShortDescription: artist(item)
+                  })
                 },
-                type: "音乐",
+                type: item && isPodcast(item) ? "播客" : "音乐",
                 show: true,
                 onClose: () => setShareWidgetShow(false)
               }
             }
           });
-          if (disposed) await mounted.unmount();
-          else shareWidget = mounted;
+          if (disposed || mounted.success === false) await mounted.unmount();
+          else {
+            mountedUrl = url;
+            shareWidget = mounted;
+          }
         }
       } else {
         await setShareWidgetShow(true);
@@ -90,15 +122,6 @@ async function openShare() {
     }
   }
   if (disposed) return;
-  copyStatus.value = "";
-  shareError.value = "";
-  shareUrl.value = "";
-  try {
-    shareUrl.value = demoMode ? window.location.href : new URL(freelogApp.getCurrentUrl()).origin;
-    if (!shareUrl.value) throw new Error("missing URL");
-  } catch {
-    shareError.value = "暂时无法获取分享链接，请稍后重试。";
-  }
   shareDialog.value?.showModal();
 }
 function downloadQr() {
@@ -121,10 +144,11 @@ onBeforeUnmount(() => {
   disposed = true;
   shareWidget?.unmount();
 });
+defineExpose({ openShare });
 </script>
 
 <template>
-  <aside
+  <aside v-if="!store.inMobile"
     class="sy-floating-tools"
     :class="{ 'player-visible': store.playerShowStatus || store.inMobile }"
     aria-label="快捷工具"
@@ -138,7 +162,7 @@ onBeforeUnmount(() => {
     >
       <img class="sy-tool-icon" :src="currentTheme === 'dark' ? sunIcon : moonIcon" alt="" />
     </button>
-    <HomeFloatMenu embedded :theme-url="themeUrl" :aria-busy="shareLoading" @share="openShare" />
+    <HomeFloatMenu embedded :theme-url="themeUrl" :aria-busy="shareLoading" @share="openShare()" />
   </aside>
 
   <dialog
@@ -168,9 +192,9 @@ onBeforeUnmount(() => {
     </template>
     <p v-else role="alert">{{ shareError }}</p>
   </dialog>
-  <Teleport to="body"
-    ><div ref="shareWidgetContainer" class="sy-share-widget" :data-theme="currentTheme"></div
-  ></Teleport>
+  <Teleport to="body">
+    <div ref="shareWidgetContainer" class="sy-share-widget" :class="{ mobile: store.inMobile }" :data-theme="currentTheme"></div>
+  </Teleport>
 </template>
 
 <style scoped>

@@ -5,14 +5,18 @@ import { useGlobalStore } from "@/store/global";
 import Share from "@/components/share.vue";
 import Player from "@/components/player-v2.vue";
 import FloatingTools from "@/components/shengyu-floating-tools.vue";
+import MobileHeader from "@/components/mobile/header.vue";
 import Search from "@/components/shengyu-search.vue";
 import Account from "@/components/shengyu-account.vue";
 import { freelogEntrances } from "@/api/data";
+import type { AudioEntry } from "@/api/shengyu";
+import { themeAssets } from "@/assets/theme";
 import { currentTheme, observeTheme } from "@/utils/theme-manager";
 
 import "@/assets/css/theme.less";
 import "@/assets/css/index.less";
 import "@/assets/css/shengyu.css";
+import "@/assets/css/mobile/shell.css";
 const store = useGlobalStore(),
   route = useRoute();
 const nodeLogo = computed(() => store.nodeInfo.nodeLogo || '');
@@ -31,6 +35,14 @@ const brandStyle = computed(() => {
     '--sy-config-brand-soft': `rgba(${channels.map(channel => Math.round(channel * .65 + 255 * .35)).join(', ')}, 0.5)`,
   };
 });
+const floatingTools = ref<InstanceType<typeof FloatingTools>>();
+const activePage = ref<{ shareItem?: AudioEntry; episodeTitle: string }>();
+function shareMobilePage() {
+  const detail = route.path === "/detail";
+  const item = detail ? activePage.value?.shareItem : undefined;
+  if (detail && !item) return;
+  void floatingTools.value?.openShare(item);
+}
 const musicPath = ref('/voice-list');
 watch(() => route.path, path => {
   if (['/voice-list', '/album-list', '/play-list'].includes(path)) musicPath.value = path;
@@ -67,7 +79,9 @@ onBeforeUnmount(() => {
     :style="brandStyle"
     :class="{ mobile: store.inMobile, pc: !store.inMobile }"
   >
-    <header class="sy-header">
+    <MobileHeader v-if="store.inMobile" :music-path="musicPath" :episode-title="activePage?.episodeTitle"
+      @share="shareMobilePage" />
+    <header v-else class="sy-header">
       <div class="sy-container sy-header-inner">
         <RouterLink v-if="nodeLogo" to="/home" class="sy-logo-link" aria-label="声屿首页"
           ><img
@@ -91,12 +105,13 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </header>
-    <main class="sy-container sy-main" :class="{ 'sy-library-main': ['/search-list', '/collection-list', '/signed-list'].includes(route.path) }">
+    <main class="sy-container sy-main" :class="{ 'sy-home-main': route.path === '/home', 'sy-library-main': ['/search-list', '/collection-list', '/signed-list'].includes(route.path) }">
       <RouterView v-slot="{ Component, route: currentRoute }">
         <KeepAlive :max="10">
           <component v-if="currentRoute.meta.keepAlive" :is="Component" :key="currentRoute.fullPath" />
         </KeepAlive>
-        <component v-if="!currentRoute.meta.keepAlive" :is="Component" :key="currentRoute.fullPath" />
+        <component v-if="!currentRoute.meta.keepAlive" ref="activePage" :is="Component"
+          :key="currentRoute.path === '/detail' ? currentRoute.fullPath.split('#')[0] : currentRoute.fullPath" />
       </RouterView>
     </main>
     <footer class="sy-footer">
@@ -108,11 +123,12 @@ onBeforeUnmount(() => {
         target="_blank"
         rel="noopener noreferrer"
       >
-        <i v-if="index === 0" :class="item.label" aria-hidden="true" />
+        <img v-if="index === 0 && store.inMobile" :src="themeAssets.freelog" width="90" height="20" alt="" />
+        <i v-else-if="index === 0" :class="item.label" aria-hidden="true" />
         <span v-else>{{ item.label }}</span>
       </a>
     </footer>
-    <FloatingTools />
+    <FloatingTools ref="floatingTools" />
     <Player />
     <Share />
   </div>

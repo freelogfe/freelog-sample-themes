@@ -15,8 +15,11 @@ import { useGlobalStore } from "@/store/global";
 import { useMyPlay, useMyCollection, useMyAuth } from "@/utils/hooks";
 import { freelogApp } from "freelog-runtime";
 import Comments from "@/components/shengyu-comments.vue";
+import Home from "@/views/home/index.vue";
+import MobileLibrary from "@/views/library/mobile.vue";
 import Card from "@/components/shengyu-card.vue";
 import MusicDetail from "@/components/shengyu-music-detail.vue";
+import MobileDetail from "@/views/detail/mobile.vue";
 import Sort from "@/components/shengyu-sort.vue";
 import MusicList from "@/components/shengyu-music-list.vue";
 import LibrarySkeleton from "@/components/shengyu-library-skeleton.vue";
@@ -50,7 +53,6 @@ const route = useRoute(),
 const loading = ref(false),
   error = ref(""),
   notice = ref(""),
-  expanded = ref(false),
   sort = ref("updateDate:-1");
 const groups = ref<Record<string, AudioEntry[]>>({
   songs: [],
@@ -64,29 +66,6 @@ const items = ref<AudioEntry[]>([]),
   total = ref(0),
   filter = ref<keyof typeof resourceTypes>("songs");
 const recommendations = ref<AudioEntry[]>([]);
-const bannerDescription = ref<HTMLElement | null>(null);
-const bannerOverflow = ref(false);
-let bannerObserver: ResizeObserver | undefined;
-function measureBannerDescription() {
-  const element = bannerDescription.value;
-  if (!element || !element.clientWidth) return;
-  // Compare against the collapsed height even while the description is expanded.
-  const collapsedHeight = parseFloat(getComputedStyle(element).lineHeight) * 5;
-  bannerOverflow.value = element.scrollHeight > collapsedHeight + 1;
-  if (!bannerOverflow.value) expanded.value = false;
-}
-watch(bannerDescription, element => {
-  bannerObserver?.disconnect();
-  if (!element) return;
-  bannerObserver = new ResizeObserver(measureBannerDescription);
-  bannerObserver.observe(element);
-  measureBannerDescription();
-}, { flush: "post" });
-watch(() => store.nodeInfo.nodeShortDescription, async () => {
-  await nextTick();
-  measureBannerDescription();
-});
-onBeforeUnmount(() => bannerObserver?.disconnect());
 const loadTrigger = ref<HTMLElement | null>(null);
 const exhausted = ref(false);
 const retryReset = ref(true);
@@ -139,6 +118,12 @@ onActivated(async () => {
 });
 const recommendationError = ref(false);
 const detailCategory = computed(() => (detail.value ? entryCategory(detail.value) : "songs"));
+const allEpisodes = computed(() => !!store.inMobile && route.hash === "#episodes" &&
+  !!detail.value && isCollection(detail.value) && detailCategory.value === "podcasts");
+defineExpose({
+  shareItem: computed(() => loading.value || error.value ? undefined : detail.value),
+  episodeTitle: computed(() => allEpisodes.value ? detail.value?.exhibitTitle : "")
+});
 const recommendationTitle = computed(
   () =>
     ({ songs: "推荐音乐", albums: "推荐专辑", playlists: "推荐歌单", podcasts: "推荐节目" })[
@@ -285,49 +270,12 @@ const categoryCounts = computed(() => {
 const categoryLabel = computed(
   () => categoryTabs.find(tab => tab.value === filter.value)?.label || "歌曲"
 );
-const sections = [
-  {
-    key: "songs",
-    title: "热门推荐",
-    mode: "song",
-    path: "/voice-list",
-    grid: "songs"
-  },
-  {
-    key: "albums",
-    title: "新碟上架",
-    mode: "album",
-    path: "/album-list",
-    grid: "albums"
-  },
-  {
-    key: "playlists",
-    title: "热门歌单",
-    mode: "",
-    path: "/play-list",
-    grid: ""
-  },
-  {
-    key: "podcasts",
-    title: "热门节目",
-    mode: "",
-    path: "/podcast-list",
-    grid: ""
-  },
-  {
-    key: "episodes",
-    title: "最近更新",
-    mode: "episode",
-    path: "/podcast-list",
-    grid: "episodes"
-  }
-];
 function notify(message: string) {
   notice.value = message;
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => (notice.value = ""), 3500);
 }
-async function play(item: AudioEntry, startOnly = false) {
+async function play(item: AudioEntry, startOnly = false, episodeSort?: string) {
   if (demoMode) {
     notify("预览内容无音频，请接入 Freelog 节点后播放");
     return;
@@ -371,11 +319,12 @@ async function play(item: AudioEntry, startOnly = false) {
       if (result.status !== 0) return;
       await refreshEntryAuth([item], [item.exhibitId]);
     }
-    const tracks = isCollection(item)
+    const candidates = isCollection(item)
       ? (await collectionEntries(item)).filter(
           track => !unplayable(track) && track.defaulterIdentityType === 0
         )
       : [item];
+    const tracks = episodeSort ? sortByRelease(candidates, episodeSort) : candidates;
     const playable = tracks[0];
     if (tracks.length > 1)
       for (const track of tracks)
@@ -472,14 +421,15 @@ async function load(reset = true, preserveList = false) {
         groups.value[key] = data;
       const episodes = await Promise.all(
         groups.value.podcasts.map(async p =>
-          isCollection(p) ? (await collectionEntries(p)).slice(0, 2) : [p]
+          isCollection(p) ? collectionEntries(p) : [p]
         )
       );
       if (active)
         groups.value.episodes = episodes
-              .flat()
-              .sort((a, b) => String(b.updateDate).localeCompare(String(a.updateDate)))
-              .slice(0, recentSectionCount);
+          .flat()
+          .filter(visibleInCatalog)
+          .sort((a, b) => String(b.updateDate).localeCompare(String(a.updateDate)))
+          .slice(0, recentSectionCount);
     } else if (details) {
       const parent = await getEntry(String(route.query.id || route.query.exhibitId || ""));
       if (!parent) throw new Error("未找到该内容");
@@ -542,68 +492,8 @@ async function load(reset = true, preserveList = false) {
 onMounted(() => load());
 </script>
 <template>
-  <template v-if="home">
-    <section
-      class="sy-banner"
-      :class="{ expanded }"
-      :style="{
-        backgroundImage: store.nodeInfo.coverImage ? `url(${JSON.stringify(store.nodeInfo.coverImage)})` : 'none'
-      }"
-    >
-      <div class="sy-banner-content">
-        <h1>
-          {{ store.nodeInfo.nodeTitle || store.nodeInfo.nodeName || "FREELOG NODE" }}
-        </h1>
-        <div class="sy-banner-description">
-        <p ref="bannerDescription">
-          {{
-            store.nodeInfo.nodeShortDescription ||
-            "这里有音乐，也有播客\n与你分享生活的点点滴滴\n休闲\n娱乐\n每周日更新\n欢迎关注"
-          }}
-        </p>
-        <button v-if="bannerOverflow && !expanded" class="sy-link" :aria-expanded="expanded" @click="expanded = true">
-          更多
-        </button>
-        </div>
-      </div>
-    </section>
-    <template v-for="(section, index) in sections" :key="section.key">
-      <div v-if="index === 0 || index === 3" class="sy-category">
-        <h2>
-          <img :src="index === 0 ? themeAssets.music : themeAssets.podcast" alt="" />{{
-            index === 0 ? "音乐" : "播客"
-          }}
-        </h2>
-      </div>
-      <section class="sy-section">
-        <div class="sy-heading">
-          <h3>{{ section.title }}</h3>
-          <RouterLink :to="section.path" class="sy-section-more">
-            <span>更多</span>
-            <img :src="themeAssets.moreArrow" class="sy-section-more-arrow" alt="" />
-          </RouterLink>
-        </div>
-        <div class="sy-grid" :class="section.grid">
-          <Card
-            v-for="item in groups[section.key].filter(visibleInCatalog)"
-            :key="entryKey(item)"
-            :item="item"
-            :mode="section.mode"
-            @authorize="authorize"
-            @play="play"
-            @collect="collect"
-          />
-        </div>
-        <p
-          v-if="!loading && !error && !groups[section.key].filter(visibleInCatalog).length"
-          class="sy-home-empty"
-          role="status"
-        >
-          暂无任何{{ section.key === 'songs' ? '音乐' : section.key === 'albums' ? '专辑' : section.key === 'playlists' ? '歌单' : '播客' }}
-        </p>
-      </section>
-    </template>
-  </template>
+  <Home v-if="home" :groups="groups" :show-empty="!loading && !error"
+    :play="play" :authorize="authorize" :collect="collect" :queue="addToQueue" />
   <section
     v-else-if="details && detail && !supportsAudio(detail)"
     class="sy-unsupported"
@@ -616,7 +506,13 @@ onMounted(() => load());
     <div v-if="detailAccessMessage(detail)" class="sy-detail-access-alert" role="alert">
       {{ detailAccessMessage(detail) }}
     </div>
-    <MusicDetail
+    <MobileDetail v-if="store.inMobile"
+      :item="detail" :tracks="items.filter(visibleInCatalog)" :all-episodes="allEpisodes"
+      :recommendations="recommendations.filter(visibleInCatalog)" :recommendation-error="recommendationError"
+      :recommendation-title="recommendationTitle" :recommendation-path="recommendationPath"
+      @play="play" @queue="addToQueue" @collect="collect" @authorize="authorize" @retry="loadRecommendations"
+    />
+    <MusicDetail v-else
       :item="detail"
       :tracks="items.filter(visibleInCatalog)"
       @play="play"
@@ -625,9 +521,10 @@ onMounted(() => load());
       @share="share"
       @authorize="authorize"
     />
-    <Comments v-if="!demoMode" :item="detail" />
+    <!-- 移动端暂不加载评论插件 -->
+    <Comments v-if="!demoMode && store.inMobile === false" :item="detail" />
     <section
-      v-if="recommendations.filter(visibleInCatalog).length || recommendationError"
+      v-if="!store.inMobile && (recommendations.filter(visibleInCatalog).length || recommendationError)"
       class="sy-section sy-detail-recommendations"
     >
       <div class="sy-heading">
@@ -655,71 +552,78 @@ onMounted(() => load());
       </button>
     </section>
   </template>
-  <section v-else-if="!details" :class="{ 'sy-library': personalLibrary || search, 'sy-music-library': !personalLibrary && !search && kind !== 'podcasts', 'sy-music-library-empty': emptyMusicLibrary, 'sy-podcast-library': !personalLibrary && !search && kind === 'podcasts' }">
-    <h1>{{ title }}</h1>
-    <nav v-if="!personalLibrary && !search && kind !== 'podcasts'" class="sy-tabs" aria-label="音乐分类">
-      <button
-        v-for="[label, to] in [
-          ['歌曲', '/voice-list'],
-          ['专辑', '/album-list'],
-          ['歌单', '/play-list']
-        ]"
-        :key="to"
-        :class="{ active: path === to }"
-        @click="selectCatalog(to)"
+  <section v-else-if="!details" :class="store.inMobile ? 'mobile-library' : { 'sy-library': personalLibrary || search, 'sy-music-library': !personalLibrary && !search && kind !== 'podcasts', 'sy-music-library-empty': emptyMusicLibrary, 'sy-podcast-library': !personalLibrary && !search && kind === 'podcasts' }">
+    <MobileLibrary v-if="store.inMobile" :title="title" :kind="isCatalog ? kind : filter"
+      :catalog="isCatalog" :tabs="categoryTabs" :counts="categoryCounts" :items="displayed"
+      :loading="loading" :skeleton="showLibrarySkeleton" :sort="sort"
+      @select="selectCatalog" @filter="filter = $event" @sort="sort = $event; load()"
+      @play="play" @queue="addToQueue" @collect="collect" @authorize="authorize" />
+    <template v-else>
+      <h1>{{ title }}</h1>
+      <nav v-if="!personalLibrary && !search && kind !== 'podcasts'" class="sy-tabs" aria-label="音乐分类">
+        <button
+          v-for="[label, to] in [
+            ['歌曲', '/voice-list'],
+            ['专辑', '/album-list'],
+            ['歌单', '/play-list']
+          ]"
+          :key="to"
+          :class="{ active: path === to }"
+          @click="selectCatalog(to)"
+        >
+          {{ label }}
+        </button>
+      </nav>
+      <nav
+        v-if="personalLibrary || search"
+        class="sy-library-tabs"
+        :aria-label="search ? '搜索分类' : signed ? '签约分类' : '收藏分类'"
       >
-        {{ label }}
-      </button>
-    </nav>
-    <nav
-      v-if="personalLibrary || search"
-      class="sy-library-tabs"
-      :aria-label="search ? '搜索分类' : signed ? '签约分类' : '收藏分类'"
-    >
-      <button
-        v-for="{ label, value } in categoryTabs"
-        :key="value"
-        :class="{ active: filter === value }"
-        :aria-pressed="filter === value"
-        @click="filter = value"
-      >
-        {{ label }}<template v-if="!search || !loading"> ({{ categoryCounts[value] }})</template>
-      </button>
-    </nav>
-    <div v-if="!search && !personalLibrary && !emptyMusicLibrary" class="sy-toolbar">
-      <Sort v-model="sort" :disabled="loading" @change="load()" />
-    </div>
-    <LibrarySkeleton
-      v-if="showLibrarySkeleton"
-      :kind="search ? filter : kind"
-    />
-    <MusicList
-      v-else-if="showSongList && !emptyMusicLibrary"
-      :items="displayed"
-      @play="play"
-      @queue="addToQueue"
-      @collect="collect"
-      @share="share"
-      @authorize="authorize"
-    />
-    <div
-      v-else-if="!emptyMusicLibrary"
-      class="sy-grid"
-      :class="{ albums: search || personalLibrary ? filter === 'albums' : kind === 'albums' }"
-    >
-      <Card
-        v-for="item in displayed"
-        :key="entryKey(item)"
-        :item="item"
-        :mode="search || personalLibrary ? searchCardMode(item) : kind === 'albums' ? 'album' : ''"
-        @authorize="authorize"
-        @play="play"
-        @collect="collect"
+        <button
+          v-for="{ label, value } in categoryTabs"
+          :key="value"
+          :class="{ active: filter === value }"
+          :aria-pressed="filter === value"
+          @click="filter = value"
+        >
+          {{ label }}<template v-if="!search || !loading"> ({{ categoryCounts[value] }})</template>
+        </button>
+      </nav>
+      <div v-if="!search && !personalLibrary && !emptyMusicLibrary" class="sy-toolbar">
+        <Sort v-model="sort" :disabled="loading" @change="load()" />
+      </div>
+      <LibrarySkeleton
+        v-if="showLibrarySkeleton"
+        :kind="search ? filter : kind"
       />
-    </div>
+      <MusicList
+        v-else-if="showSongList && !emptyMusicLibrary"
+        :items="displayed"
+        @play="play"
+        @queue="addToQueue"
+        @collect="collect"
+        @share="share"
+        @authorize="authorize"
+      />
+      <div
+        v-else-if="!emptyMusicLibrary"
+        class="sy-grid"
+        :class="{ albums: search || personalLibrary ? filter === 'albums' : kind === 'albums' }"
+      >
+        <Card
+          v-for="item in displayed"
+          :key="entryKey(item)"
+          :item="item"
+          :mode="search || personalLibrary ? searchCardMode(item) : kind === 'albums' ? 'album' : ''"
+          @authorize="authorize"
+          @play="play"
+          @collect="collect"
+        />
+      </div>
+    </template>
     <p
       v-if="!loading && !displayed.length && !error && !hasMore"
-      :class="personalLibrary || search || emptyMusicLibrary ? 'sy-library-empty' : 'sy-status'"
+      :class="store.inMobile ? 'mobile-empty' : personalLibrary || search || emptyMusicLibrary ? 'sy-library-empty' : 'sy-status'"
       role="status"
     >
       {{

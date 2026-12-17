@@ -1,4 +1,5 @@
 import musicSvg from './design/d5b81.svg?raw';
+import freelogSvg from './design/freelog.svg?raw';
 import podcastSvg from './design/cd2c2.svg?raw';
 import moreArrowSvg from './design/0327b.svg?raw';
 import miniPlaySvg from './design/c396a.svg?raw';
@@ -7,6 +8,8 @@ import coverPlayHoverSvg from './design/7c521.svg?raw';
 import cardMoreSvg from './design/32a15.svg?raw';
 import cardMoreHoverSvg from './design/f302a.svg?raw';
 import episodeMoreSvg from './design/1c963.svg?raw';
+import episodeDividerSvg from './design/episode-divider.svg?raw';
+import episodeBarsSvg from './design/episode-bars.svg?raw';
 import lockSvg from './design/76ee8.svg?raw';
 import searchSvg from './design/8e83d.svg?raw';
 import listPlaySvg from './design/a8af2.svg?raw';
@@ -35,6 +38,7 @@ const rasterUrl = (url: string) => {
 };
 
 export const themeAssets = {
+  freelog: svgUrl(freelogSvg),
   record: rasterUrl(record),
   defaultBanner: rasterUrl(defaultBanner),
   defaultCover: svgUrl(defaultCoverSvg),
@@ -47,6 +51,8 @@ export const themeAssets = {
   cardMore: svgUrl(cardMoreSvg),
   cardMoreHover: svgUrl(cardMoreHoverSvg),
   episodeMore: svgUrl(episodeMoreSvg),
+  episodeDivider: svgUrl(episodeDividerSvg),
+  episodeBars: svgUrl(episodeBarsSvg),
   lock: svgUrl(lockSvg),
   search: svgUrl(searchSvg),
   listPlay: svgUrl(listPlaySvg),

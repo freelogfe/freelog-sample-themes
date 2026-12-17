@@ -746,7 +746,7 @@ export const useMyPlay = {
       store.setData({ key: "playIdList", value: playIdList });
       store.setData({ key: "playList", value: playList });
 
-      if (id !== playingInfo?.exhibitId) return;
+      if (id !== playingInfo?.exhibitId || (itemId ?? "") !== (playingInfo.itemId ?? "")) return;
       if (playing) {
         // 如果移出的声音是当前正在播放的声音，自动播放列表中的下一个声音
         useMyPlay.playOrPause(playList[index]);
@@ -775,7 +775,7 @@ export const useMyPlay = {
         store.setData({ key: "playIdList", value: playIdList });
         store.setData({ key: "playList", value: playList });
 
-        if (id !== playingInfo?.exhibitId) return;
+        if (id !== playingInfo?.exhibitId || (itemId ?? "") !== (playingInfo.itemId ?? "")) return;
         if (playing) {
           // 如果移出的声音是当前正在播放的声音，自动播放列表中的下一个声音
           useMyPlay.playOrPause(playList[index]);
@@ -843,11 +843,12 @@ export const useMyPlay = {
     const { defaulterIdentityType, url, exhibitId, itemId } = exhibit;
     if (playingInfo && defaulterIdentityType === 0 && url) {
       const { exhibitId: id, url: playingUrl } = playingInfo;
-      if (exhibitId === id && playing && type === "normal" && playingUrl === url) {
+      const sameTrack = exhibitId === id && (itemId ?? "") === (playingInfo.itemId ?? "") && playingUrl === url;
+      if (sameTrack && playing && type === "normal") {
         // 暂停
         store.setData({ key: "playing", value: false });
         return;
-      } else if (exhibitId === id && !playing && playingUrl && type === "normal") {
+      } else if (sameTrack && !playing && playingUrl && type === "normal") {
         // 用户点击暂停后再播放：仅 normal 走续播，避免随机/自动切歌误判为续播同一首
         store.setData({ key: "playing", value: true });
         return;

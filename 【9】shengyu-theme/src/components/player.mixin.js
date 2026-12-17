@@ -1,33 +1,38 @@
 import { freelogApp } from "freelog-runtime";
-import playStatus from "@/components/play-status.vue";
-import myTooltip from "@/components/tooltip.vue";
 import { useMyAuth, useMyPlay, useMyCollection } from "@/utils/hooks";
 import { secondsToHMS, showToast } from "@/utils/common";
 import { useGlobalStore } from "@/store/global";
-import { demoMode } from "@/api/shengyu";
+import { demoMode, properties } from "@/api/shengyu";
 
-import DropArrow from "@/assets/images/arrow.png";
+async function playbackBlob(file) {
+  const bytes = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+  const head = String.fromCharCode(...bytes);
+  let type = file.type;
+  if (head.startsWith("ID3") || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)) {
+    type = "audio/mpeg";
+  } else if (head.startsWith("ftyp", 4)) type = "audio/mp4";
+  else if (head.startsWith("RIFF") && head.startsWith("WAVE", 8)) type = "audio/wav";
+  else if (head.startsWith("fLaC")) type = "audio/flac";
+  else if (head.startsWith("OggS")) type = "audio/ogg";
+  if (!file.size || !type.startsWith("audio/")) throw new Error("Invalid audio");
+  return file.slice(0, file.size, type);
+}
 
 export default {
   data() {
     const store = useGlobalStore();
 
     return {
-      DropArrow,
       playList: null,
       show: false,
       volumePopupShow: false,
       volume: null,
-      playerShow: true,
       playListPopupShow: false,
-      confirmDialogShow: false,
-      playDialogShow: false,
       playingInfo: store.playingInfo,
+      retrySrc: "",
+      retryRequest: null,
       slidingProgress: false,
       timeout: null,
-      infoAreaWidth: 0,
-      startTouchX: 0,
-      touchMoveX: 0,
       closeTimer: null,
       modes: ["NORMAL", "REPEAT-ALL", "REPEAT-ONE", "RANDOM"], // 播放模式列表
       currentModeIndex: 0, // 当前模式索引
@@ -40,6 +45,9 @@ export default {
   },
 
   watch: {
+    playbackKey() {
+      this.clearPlaybackRetry();
+    },
     "store.playMode": {
       handler(cur) {
         this.currentModeIndex = Math.max(0, this.modes.findIndex(f => f === cur));
@@ -63,16 +71,6 @@ export default {
           this.store.setData({ key: "playerShowStatus", value: true });
           this.animation();
         }
-        if (!cur || !this.store.inMobile) return;
-
-        if (!this.infoAreaWidth) {
-          this.infoAreaWidth = this.$refs.infoArea?.clientWidth;
-        }
-
-        if (this.playingInfo) {
-          const index = cur.findIndex(item => item.exhibitId === this.playingInfo.exhibitId);
-          this.touchMoveX = -this.infoAreaWidth * index;
-        }
       },
       immediate: true,
       deep: true
@@ -80,20 +78,11 @@ export default {
 
     "store.playingInfo": {
       handler(cur) {
-        console.log("cur", cur);
-
         this.store.setData({ key: "progress", value: 0 });
         this.playingInfo = cur;
 
         if (this.currentPlayMode === "RANDOM" && cur) {
           this.syncRandomIndexToPlaying();
-        }
-
-        if (this.playList && this.store.inMobile) {
-          const index = this.playList.findIndex(
-            item => item.exhibitId === this.playingInfo?.exhibitId
-          );
-          this.touchMoveX = -this.infoAreaWidth * index;
         }
       },
       deep: true
@@ -137,6 +126,10 @@ export default {
   },
 
   computed: {
+    playbackKey() {
+      const track = this.store.playingInfo;
+      return JSON.stringify([track?.exhibitId, track?.itemId, track?.url]);
+    },
     /** 当前模式 */
     currentPlayMode() {
       return this.modes[this.currentModeIndex];
@@ -159,7 +152,7 @@ export default {
     /** 播放进度 */
     percentage() {
       if (this.playingInfo) {
-        const duration = this.playingInfo.versionInfo.exhibitProperty.duration;
+        const duration = properties(this.playingInfo).duration;
         if (duration) {
           const progress = ((this.store.progress * 1000) / duration) * 100;
           return Math.min(100, progress);
@@ -173,7 +166,7 @@ export default {
 
     /** 进度条最大值（秒） */
     progressMax() {
-      const duration = this.playingInfo?.versionInfo?.exhibitProperty?.duration;
+      const duration = this.playingInfo && properties(this.playingInfo).duration;
       if (!duration) return 1;
       return duration / 1000;
     },
@@ -240,41 +233,6 @@ export default {
         },
         { name: "showBtn", icon: "fl-icon-shouqi1", operate: this.closePlayer }
       ];
-    },
-
-    /** 移动端，播放器区域按钮 */
-    mobileBtnList() {
-      return [
-        {
-          name: "mode",
-          icon:
-            this.currentPlayMode === "NORMAL"
-              ? "fl-icon-shunxubofang"
-              : this.currentPlayMode === "RANDOM"
-                ? "fl-icon-suijibofang1"
-                : this.currentPlayMode === "REPEAT-ONE"
-                  ? "fl-icon-liebiaoxunhuanbeifen"
-                  : "fl-icon-liebiaoxunhuan",
-          operate: () => {
-            this.changePlayMode();
-          }
-        },
-        {
-          name: "collect",
-          icon: this.isCollected
-            ? "fl-icon-shoucangxiaoshuoyishoucang"
-            : "fl-icon-shoucangxiaoshuo",
-          operate: this.operateCollect
-        },
-        { name: "showBtn", icon: "fl-icon-fenxiang", operate: this.share },
-        {
-          name: "playList",
-          icon: "fl-icon-xiaoshuomulu1",
-          operate: () => {
-            this.playListPopupShow = !this.playListPopupShow;
-          }
-        }
-      ];
     }
   },
 
@@ -285,6 +243,10 @@ export default {
   mounted() {
     const volume = localStorage.getItem("volume") || 50;
     this.volume = Number(volume);
+  },
+
+  beforeUnmount() {
+    this.clearPlaybackRetry();
   },
 
   methods: {
@@ -434,22 +396,6 @@ export default {
       this.clearCloseTimer();
     },
 
-    /** 打开播放列表（移动端） */
-    openPlayList() {
-      this.playerShow = false;
-      setTimeout(() => {
-        this.playListPopupShow = true;
-      }, 300);
-    },
-
-    /** 关闭播放列表（移动端） */
-    closePlayList() {
-      this.playListPopupShow = false;
-      setTimeout(() => {
-        this.playerShow = true;
-      }, 300);
-    },
-
     /** 上一首 */
     preVoice(data) {
       if (demoMode || !this.playList?.length) return;
@@ -525,10 +471,46 @@ export default {
       }
     },
 
-    /** 播放失败 */
-    playError() {
-      if (!this.playing) return;
+    clearPlaybackRetry() {
+      this.retryRequest?.abort();
+      this.retryRequest = null;
+      if (this.retrySrc) URL.revokeObjectURL(this.retrySrc);
+      this.retrySrc = "";
+    },
 
+    // 部分 iOS 浏览器无法识别无后缀直链，按文件头补全 MIME 后重试一次。
+    async retryMobilePlayback(url) {
+      const request = new AbortController();
+      this.retryRequest = request;
+      try {
+        const response = await fetch(url, { credentials: "include", signal: request.signal });
+        if (!response.ok) throw new Error("Audio request failed");
+        const audio = await playbackBlob(await response.blob());
+        if (!request.signal.aborted) this.retrySrc = URL.createObjectURL(audio);
+      } catch {
+        if (request.signal.aborted) return;
+        this.retryRequest = null;
+        this.store.setData({ key: "playing", value: false });
+        showToast("音频加载失败，请稍后重试");
+      }
+    },
+
+    /** 播放失败 */
+    playError(event) {
+      if (!this.playing || !this.playingInfo) return;
+      if (this.playingInfo.articleInfo?.status === 2) {
+        this.nextVoice();
+        showToast("已封禁，无法播放");
+        return;
+      }
+      const url = this.playingInfo.url;
+      if ((this.store.isIOS || this.store.inMobile) && event?.target?.error?.code === 4 &&
+          url && !url.startsWith("blob:") && !this.retrySrc) {
+        if (!this.retryRequest) return this.retryMobilePlayback(url);
+        return;
+      }
+
+      this.store.setData({ key: "playing", value: false });
       const supportMimeList = [
         "audio/mp4",
         "audio/mpeg",
@@ -537,16 +519,11 @@ export default {
         "audio/webm",
         "audio/flac"
       ];
-      if (!supportMimeList.includes(this.playingInfo?.versionInfo.exhibitProperty.mime)) {
+      if (!supportMimeList.includes(properties(this.playingInfo).mime)) {
         showToast("无法播放");
         return;
       }
 
-      if (this.playingInfo?.articleInfo.status === 2) {
-        this.nextVoice();
-        showToast("已封禁，无法播放");
-        return;
-      }
       showToast("当前浏览器无法播放，请更换浏览器重试");
     },
 
@@ -636,13 +613,11 @@ export default {
     /** 移出播放列表 */
     deleteVoice(id, itemId) {
       useMyPlay.removeFromPlayList(id, itemId);
-      this.$refs.player.currentTime = 0;
     },
 
     /** 清空播放列表 */
     clearPlayList() {
       useMyPlay.clearPlayList();
-      this.confirmDialogShow = false;
       if (this.$refs.player) {
         this.$refs.player.pause();
         this.$refs.player.currentTime = 0;
@@ -701,16 +676,16 @@ export default {
     /** 播放声音 */
     playVoice() {
       if (!this.playing) return;
+      const player = this.$refs.player;
+      if (player.error && !this.retryRequest && !this.store.initUrl) player.load();
 
-      this.$refs.player.play();
-      // const { isIOS } = this.$store.state;
-      // if (isIOS) {
-      //   // ios 设备第一次播放音频会失败，需要重新播放一次才会正常
-      //   this.$nextTick(() => {
-      //     this.$refs.player.pause();
-      //     this.$refs.player.play();
-      //   });
-      // }
+      player.play()?.catch(error => {
+        // 切源会中断 play()，格式错误由 audio 的 error 事件统一处理。
+        if (error.name === "NotAllowedError") {
+          this.store.setData({ key: "playing", value: false });
+          showToast("请点击播放按钮继续播放");
+        }
+      });
       // 播放音频，显示播放器动画
       this.store.setData({ key: "playerShowStatus", value: true });
       this.animation();
@@ -732,51 +707,6 @@ export default {
       this.slidingProgress = false;
       this.$refs.player.currentTime = e;
       if (!this.playing) this.playOrPause();
-    },
-
-    /** 开始划动声音 */
-    touchStart(e) {
-      if (this.playList && this.playList.length > 1) {
-        this.startTouchX = e.changedTouches[0].clientX;
-      }
-    },
-
-    /** 划动声音 */
-    touchMove(e) {
-      if (this.playList && this.playList.length > 1) {
-        const index = this.playList.findIndex(
-          item => item.exhibitId === this.playingInfo.exhibitId
-        );
-        const basicX = -this.infoAreaWidth * index;
-        const offset = e.changedTouches[0].clientX - this.startTouchX;
-        this.touchMoveX = basicX + offset * 1.5;
-      }
-    },
-
-    /** 结束划动声音 */
-    touchEnd() {
-      if (this.playList && this.playList.length > 1) {
-        const index = this.playList.findIndex(
-          item => item.exhibitId === this.playingInfo.exhibitId
-        );
-        const basicX = -this.infoAreaWidth * index;
-        console.log("this.$refs", this.$refs);
-        const areaWidth = this.$refs.infoArea.clientWidth;
-        const offset = basicX - this.touchMoveX;
-        if (Math.abs(offset) < (areaWidth * 2) / 5) {
-          // 不切
-          this.touchMoveX = -this.infoAreaWidth * index;
-          return;
-        }
-
-        if (offset > 0) {
-          // 下一首
-          this.nextVoice();
-        } else if (offset < 0) {
-          // 上一首
-          this.preVoice();
-        }
-      }
     },
 
     /** 播放或加入播放列表时，播放器动画 */
@@ -805,6 +735,7 @@ export default {
 
     /** 处理暂停事件 */
     handlePause() {
+      if (this.retryRequest && (!this.retrySrc || !this.$refs.player.readyState)) return;
       this.store.setData({ key: "playing", value: false });
     }
   }

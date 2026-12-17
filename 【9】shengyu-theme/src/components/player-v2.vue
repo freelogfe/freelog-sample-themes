@@ -3,7 +3,9 @@
   <div class="player-v2-wrapper player-wrapper">
     <audio
       ref="player"
-      :src="store.initUrl ? store.initUrl : playingInfo ? playingInfo.url : ''"
+      playsinline
+      webkit-playsinline
+      :src="store.initUrl || retrySrc || playingInfo?.url || undefined"
       @loadedmetadata="onPlayerMetadata"
       @timeupdate="store.initUrl === null && audioPlayUpdate()"
       @ended="store.initUrl === null && endVoice()"
@@ -13,246 +15,13 @@
       @play="handlePlay"
     />
 
-    <!-- mobile -->
-    <div class="mobile-player-wrapper" v-if="store.inMobile">
-      <div
-        class="player"
-        :class="{ show: playerShow }"
-        @click.stop="
-          () => {
-            if (playingInfo) {
-              playDialogShow = true;
-            }
-          }
-        "
-      >
-        <div class="cover-area">
-          <img class="cover" :src="playingInfo.coverImages[0]" v-if="playingInfo" />
-          <img class="default-avatar" src="../assets/images/default-avatar.png" v-else />
-        </div>
-        <div ref="infoArea" class="info-area">
-          <div
-            class="info-map"
-            :style="{ '--touchMoveX': touchMoveX + 'px' }"
-            @touchstart="touchStart"
-            @touchmove="touchMove"
-            @touchend="touchEnd"
-            v-if="playingInfo"
-          >
-            <div
-              class="info"
-              :style="{ '--infoAreaWidth': infoAreaWidth + 'px' }"
-              v-for="item in playList"
-              :key="item.exhibitId"
-            >
-              <div class="title voice-title">
-                {{ playingInfo.itemTitle || playingInfo.exhibitTitle }}
-              </div>
+    <MobilePlayer v-if="store.inMobile" v-model:rate="podcastRate"
+      :duration="progressMax" :collected="isCollected" :mode-icon="rightBtnList[0].icon" :empty-icon="collapsedIcons.empty"
+      @toggle="playOrPause" @previous="preVoice" @next="nextVoice"
+      @seek="changeProgress" @skip="skipPodcast" @mode="changePlayMode"
+      @collect="operateCollect" @share="share" @select="playOrPauseList"
+      @remove="deleteVoice" @clear="clearPlayList" />
 
-              <div class="singer" v-if="playingArtist">
-                {{ playingArtist }}
-              </div>
-            </div>
-          </div>
-          <div class="no-data-title" v-else>暂无播放的声音</div>
-        </div>
-        <div class="btns-area">
-          <div class="play-btn-area" @click.stop="playOrPause()">
-            <i
-              class="freelog play"
-              :class="playing ? 'fl-icon-zanting-daibiankuang' : 'fl-icon-bofang-daibiankuang'"
-            ></i>
-
-            <el-progress
-              class="circle-progress"
-              type="circle"
-              :percentage="percentage"
-              color="white"
-              :width="30"
-              :stroke-width="2"
-              :show-text="false"
-            />
-          </div>
-          <i class="freelog fl-icon-xiaoshuomulu1" @click.stop="openPlayList()"></i>
-        </div>
-        <div class="progress-box" @touchstart="slidingProgress = true" @click.stop>
-          <el-slider
-            class="progress"
-            :class="{ 'no-voice': !playingInfo }"
-            v-model="store.progress"
-            :min="0"
-            :max="progressMax"
-            :show-tooltip="false"
-            @change="changeProgress"
-          ></el-slider>
-        </div>
-      </div>
-
-      <transition name="fade">
-        <div class="mobile-play-list-modal" @click="closePlayList()" v-if="playListPopupShow"></div>
-      </transition>
-      <div class="mobile-play-list-popup" :class="{ show: playListPopupShow }">
-        <div class="top-area">
-          <div class="popup-title">
-            播放列表<span v-if="playList">（{{ playList.length }}）</span>
-          </div>
-          <div
-            class="clear-btn"
-            @click="confirmDialogShow = true"
-            v-if="playList && playList?.length && !store.playListLoading"
-          >
-            清空列表
-          </div>
-        </div>
-        <div class="voice-list" v-if="!store.playListLoading && playList">
-          <template v-if="playList.length">
-            <div
-              class="voice-item"
-              :class="{
-                'opacity-40':
-                  ![0, 4].includes(item.defaulterIdentityType) ||
-                  item.onlineStatus === 0 ||
-                  item?.articleInfo?.status === 2
-              }"
-              v-for="item in playList"
-              :key="`${item.exhibitId}-${item.itemId || ''}`"
-              @click="playOrPauseList(item)"
-            >
-              <div class="left-area">
-                <div class="title-area">
-                  <img
-                    class="icon"
-                    src="../assets/images/freeze.png"
-                    v-if="item.articleInfo?.status === 2"
-                    alt="封禁"
-                  />
-                  <div v-else-if="item.onlineStatus === 0" class="offline-lock">已下架</div>
-
-                  <img
-                    class="icon"
-                    src="../assets/images/auth-link-abnormal.png"
-                    alt="授权链异常"
-                    v-else-if="![0, 4].includes(item.defaulterIdentityType)"
-                  />
-                  <i
-                    class="freelog fl-icon-suoding lock"
-                    @click.stop="getAuth(item)"
-                    alt="未授权"
-                    v-else-if="item.defaulterIdentityType >= 4"
-                  ></i>
-                  <div class="voice-title">{{ item.itemTitle || item.exhibitTitle }}</div>
-                </div>
-
-                <div class="duration-area">
-                  <play-status
-                    :playing="playing"
-                    :status-text="false"
-                    color="var(--sy-brand)"
-                    v-if="
-                      playingInfo &&
-                      `${playingInfo.exhibitId}${playingInfo?.itemId ?? ''}` ===
-                        `${item.exhibitId}${item?.itemId ?? ''}`
-                    "
-                  />
-                  <div class="duration" v-else>
-                    {{ secondsToHMS(item.versionInfo.exhibitProperty.duration) }}
-                  </div>
-                </div>
-              </div>
-
-              <div class="delete-btn" @click.stop="deleteVoice(item.exhibitId, item.itemId)">
-                <i class="text-btn mobile freelog fl-icon-guanbi"></i>
-              </div>
-            </div>
-          </template>
-          <div class="no-data-tip" v-else>暂无任何音乐</div>
-        </div>
-        <el-skeleton
-          class="skeleton"
-          :rows="8"
-          animated
-          v-if="store.playListLoading || !playList"
-        />
-        <div class="close-btn" @click="closePlayList()">关闭</div>
-      </div>
-
-      <transition name="fade">
-        <div class="confirm-dialog-modal" v-if="confirmDialogShow">
-          <div class="confirm-dialog">
-            <div class="desc">清空列表会移除播放列表中的全部声音</div>
-            <div class="btns">
-              <div class="btn cancel" @click="confirmDialogShow = false">取消</div>
-              <div class="btn sure" @click="clearPlayList()">清空</div>
-            </div>
-          </div>
-        </div>
-      </transition>
-
-      <div class="mobile-play-dialog" :class="{ show: playDialogShow }" v-if="playDialogShow">
-        <div class="drop-arrow" @click="playDialogShow = false">
-          <img :src="DropArrow" />
-        </div>
-
-        <!-- 封面 -->
-        <div class="cover">
-          <img :src="playingInfo?.coverImages[0]" alt="封面" />
-        </div>
-
-        <!-- 详细信息 -->
-        <div class="info-area">
-          <div class="title">
-            {{ playingInfo.exhibitTitle }}
-          </div>
-          <div class="desc" v-if="playingArtist">
-            {{ playingArtist }}
-          </div>
-          <div
-            class="type"
-            :class="playingInfo.albumName && 'album'"
-            @click="
-              () => {
-                playDialogShow = false;
-                playingInfo.albumName &&
-                  $router.myPush({
-                    path: '/detail',
-                    query: { id: playingInfo.exhibitId }
-                  });
-              }
-            "
-          >
-            {{ getItemAlbum(playingInfo) }}
-          </div>
-        </div>
-
-        <!-- 上一首 | 播放，暂停 | 下一首 -->
-        <div class="pre-play-next-area">
-          <i
-            class="freelog"
-            :class="{ [item.icon]: true, disabled: item.disabled }"
-            v-for="item in leftBtnList"
-            :key="item.icon"
-            @click="item.operate"
-          />
-        </div>
-
-        <div v-if="podcastPlayback" class="mobile-podcast-controls">
-          <button type="button" aria-label="后退15秒" @click="skipPodcast(-15)">后退15秒</button>
-          <PodcastRate v-model="podcastRate" />
-          <button type="button" aria-label="前进15秒" @click="skipPodcast(15)">前进15秒</button>
-        </div>
-        <!-- 按钮 -->
-        <div class="btns-area">
-          <i
-            :ref="item.name"
-            class="freelog"
-            :class="item.icon"
-            v-for="item in mobileBtnList"
-            :key="item.icon"
-            @click="item.operate"
-          />
-        </div>
-      </div>
-    </div>
     <!-- PC -->
     <div
       class="pc-player-v2-dock"
@@ -523,6 +292,7 @@
 </template>
 
 <script>
+import MobilePlayer from "./mobile/player.vue";
 import playerMixin from "./player.mixin.js";
 import { isPodcast, detailLocation } from '@/api/shengyu';
 import { applyPodcastRate, seekPodcast } from '@/utils/podcast-playback';
@@ -542,6 +312,7 @@ export default {
   mixins: [playerMixin],
 
   components: {
+    MobilePlayer,
     PodcastRate,
     playStatus,
     myTooltip,
@@ -585,16 +356,6 @@ export default {
     podcastPlayback() { return !!this.store.playingInfo && isPodcast(this.store.playingInfo); },
     utilityBtnList() {
       return this.rightBtnList.filter(item => item.name !== "showBtn");
-    },
-
-    playingArtist() {
-      const info = this.playingInfo;
-      if (!info) return "";
-      return (
-        info?.versionInfo?.exhibitProperty?.display_artist ||
-        info?.articleInfo?.articleProperty?.display_artist ||
-        ""
-      );
     }
   },
 

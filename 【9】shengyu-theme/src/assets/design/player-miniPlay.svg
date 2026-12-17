@@ -1,0 +1,13 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="30" height="30" viewBox="0 0 30 30" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="icon_play" clip-path="url(#clip0_0_21)">
+<g id="Union">
+<path d="M11.4844 9.13422C11.4844 8.36691 12.3559 7.92421 12.9753 8.37708L20.9967 14.2433C21.5086 14.6178 21.5086 15.3822 20.9967 15.7567L12.9753 21.6229C12.3559 22.0758 11.4844 21.6331 11.4844 20.8658V9.13422Z" fill="white"/>
+<path d="M15 0C23.2843 0 30 6.71573 30 15C30 23.2843 23.2843 30 15 30C6.71573 30 0 23.2843 0 15C0 6.71573 6.71573 0 15 0ZM15 1.875C7.75126 1.875 1.875 7.75126 1.875 15C1.875 22.2487 7.75126 28.125 15 28.125C22.2487 28.125 28.125 22.2487 28.125 15C28.125 7.75126 22.2487 1.875 15 1.875Z" fill-rule="evenodd" clip-rule="evenodd" fill="white"/>
+</g>
+</g>
+<defs>
+<clipPath id="clip0_0_21">
+<rect width="30" height="30" fill="white"/>
+</clipPath>
+</defs>
+</svg>
